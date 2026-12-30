@@ -1,0 +1,59 @@
+name: Build VST3
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-vst3:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC developer environment (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Ensure CMake and Ninja are installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+            choco install cmake --installargs 'ADD_CMAKE_TO_PATH=System' -y --no-progress
+            $env:Path = "$env:ProgramFiles\CMake\bin;$env:Path"
+            "C:\Program Files\CMake\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+          cmake --version
+          ninja --version
+
+      - name: Configure CMake (Release, Ninja)
+        shell: pwsh
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3 target
+        shell: pwsh
+        run: cmake --build build --config Release --target CabinetIRSculptor_VST3 --parallel
+
+      - name: Verify VST3 bundle exists
+        shell: pwsh
+        run: |
+          $vst3Path = "build/CabinetIRSculptor_artefacts/Release/VST3/Cabinet IR Sculptor.vst3"
+          if (-not (Test-Path -Path $vst3Path -PathType Container)) {
+            throw "Expected VST3 bundle not found at $vst3Path"
+          }
+          Get-ChildItem -Path $vst3Path -Recurse
+
+      - name: Upload Windows x64 VST3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cabinet-IR-Sculptor-Windows-x64-VST3
+          path: build/CabinetIRSculptor_artefacts/Release/VST3/Cabinet IR Sculptor.vst3
+          if-no-files-found: error
